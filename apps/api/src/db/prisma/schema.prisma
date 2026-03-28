@@ -1,0 +1,309 @@
+// EchoSoul Prisma Schema
+// Foundation for all backend services
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum SubscriptionTier {
+  free
+  basic
+  premium
+}
+
+enum SoulStatus {
+  building
+  processing
+  ready
+  archived
+}
+
+enum VoiceCloneStatus {
+  none
+  pending
+  processing
+  ready
+  failed
+}
+
+enum Relationship {
+  parent
+  child
+  spouse
+  sibling
+  grandparent
+  grandchild
+  friend
+  colleague
+  other
+}
+
+enum MemoryType {
+  audio
+  text_message
+  email
+  letter
+  photo
+  video
+  social_export
+  document
+}
+
+enum MemoryProcessingStatus {
+  pending
+  processing
+  complete
+  failed
+}
+
+enum ConsentType {
+  data_use
+  voice_cloning
+  ai_persona
+}
+
+enum ConversationMode {
+  text
+  voice
+  mixed
+}
+
+enum ConversationStatus {
+  active
+  ended
+  flagged
+}
+
+enum MessageRole {
+  user
+  soul
+  system
+}
+
+enum MessageContentType {
+  text
+  audio
+}
+
+enum GriefResourceType {
+  hotline
+  article
+  organization
+  app
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Models
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id                   String           @id @default(uuid())
+  email                String           @unique
+  passwordHash         String
+  fullName             String?
+  avatarUrl            String?
+  timezone             String?
+  subscriptionTier     SubscriptionTier @default(free)
+  isEmailVerified      Boolean          @default(false)
+  emailVerifyToken     String?
+  passwordResetToken   String?
+  passwordResetExpires DateTime?
+  griefSupportOptedIn  Boolean          @default(false)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  deletedAt            DateTime?
+
+  // Relations
+  souls         Soul[]
+  conversations Conversation[]
+  memoryItems   MemoryItem[]
+  consentRecords ConsentRecord[]
+  wellbeing     UserWellbeing[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Soul {
+  id                   String           @id @default(uuid())
+  ownerUserId          String
+  displayName          String
+  relationship         Relationship
+  birthDate            DateTime?
+  deathDate            DateTime?
+  bio                  String?
+  avatarUrl            String?
+  coverPhotoUrl        String?
+  status               SoulStatus       @default(building)
+  readinessScore       Int              @default(0)
+  elevenLabsVoiceId    String?
+  voiceCloneStatus     VoiceCloneStatus @default(none)
+  personaSystemPrompt  String?          @db.Text
+  personaLastBuiltAt   DateTime?
+  consentVerifiedAt    DateTime?
+  consentVerifierName  String?
+  isPublic             Boolean          @default(false)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  deletedAt            DateTime?
+
+  // Relations
+  owner          User            @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  memories       MemoryItem[]
+  memoryChunks   MemoryChunk[]
+  conversations  Conversation[]
+  consentRecords ConsentRecord[]
+
+  @@map("souls")
+}
+
+model MemoryItem {
+  id               String                 @id @default(uuid())
+  soulId           String
+  uploadedBy       String
+  type             MemoryType
+  sourceLabel      String?
+  s3Key            String?
+  s3Bucket         String?
+  fileSizeBytes    Int?
+  durationSeconds  Float?
+  transcription    String?                @db.Text
+  extractedText    String?                @db.Text
+  metadata         Json?
+  processingStatus MemoryProcessingStatus @default(pending)
+  ingestionJobId   String?
+  createdAt        DateTime               @default(now())
+
+  // Relations
+  soul   Soul         @relation(fields: [soulId], references: [id], onDelete: Cascade)
+  uploader User       @relation(fields: [uploadedBy], references: [id])
+  chunks MemoryChunk[]
+
+  @@map("memory_items")
+}
+
+model MemoryChunk {
+  id              String   @id @default(uuid())
+  memoryItemId    String
+  soulId          String
+  content         String   @db.Text
+  chunkIndex      Int
+  pineconeVectorId String?
+  embeddingModel  String   @default("text-embedding-3-small")
+  createdAt       DateTime @default(now())
+
+  // Relations
+  memoryItem MemoryItem @relation(fields: [memoryItemId], references: [id], onDelete: Cascade)
+  soul       Soul       @relation(fields: [soulId], references: [id], onDelete: Cascade)
+
+  @@map("memory_chunks")
+}
+
+model ConsentRecord {
+  id                   String      @id @default(uuid())
+  soulId               String
+  userId               String
+  consentType          ConsentType
+  verifierName         String
+  verifierRelationship String?
+  attestationText      String      @db.Text
+  ipAddress            String?
+  userAgent            String?
+  consentedAt          DateTime    @default(now())
+
+  // Relations
+  soul Soul @relation(fields: [soulId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("consent_records")
+}
+
+model Conversation {
+  id                   String             @id @default(uuid())
+  soulId               String
+  userId               String
+  mode                 ConversationMode   @default(text)
+  status               ConversationStatus @default(active)
+  startedAt            DateTime           @default(now())
+  endedAt              DateTime?
+  durationSeconds      Int?
+  messageCount         Int                @default(0)
+  safetyCheckShownAt   DateTime?
+  sessionNotes         String?            @db.Text
+
+  // Relations
+  soul     Soul      @relation(fields: [soulId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@map("conversations")
+}
+
+model Message {
+  id                  String             @id @default(uuid())
+  conversationId      String
+  role                MessageRole
+  contentType         MessageContentType @default(text)
+  textContent         String?            @db.Text
+  audioS3Key          String?
+  audioDuration       Float?
+  tokensUsed          Int?
+  retrievedContextIds String[]
+  createdAt           DateTime           @default(now())
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+model UserWellbeing {
+  id                     String   @id @default(uuid())
+  userId                 String
+  date                   DateTime @db.Date
+  totalSessionMinutes    Int      @default(0)
+  conversationCount      Int      @default(0)
+  safetyCheckResponses   Json?
+  flaggedForReview       Boolean  @default(false)
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("user_wellbeing")
+}
+
+model GriefResource {
+  id          String            @id @default(uuid())
+  title       String
+  url         String?
+  description String?
+  type        GriefResourceType
+  countryCode String?
+  tags        String[]
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+
+  @@map("grief_resources")
+}
