@@ -1,0 +1,22 @@
+{
+  "name": "echosoul",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:generate": "pnpm --filter @echosoul/api prisma generate",
+    "db:migrate": "pnpm --filter @echosoul/api prisma migrate dev",
+    "db:studio": "pnpm --filter @echosoul/api prisma studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.4.5",
+    "prettier": "^3.2.5",
+    "@types/node": "^20.12.0"
+  }
+}
